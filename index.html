@@ -1,0 +1,702 @@
+<html lang="ko"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vimeo Auto Scanner</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Malgun Gothic', sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; }
+
+  .top-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    background: #161b22; border-bottom: 1px solid #30363d;
+    padding: 10px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .top-bar label { font-size: 0.85rem; color: #8b949e; }
+  .top-bar input[type="number"] {
+    width: 140px; padding: 6px 10px; font-size: 1rem;
+    background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #fff; text-align: center;
+  }
+  .top-bar input[type="number"]::placeholder { color: #484f58; font-size: 0.8rem; }
+  .top-bar select {
+    padding: 6px 10px; background: #0d1117; border: 1px solid #30363d;
+    border-radius: 6px; color: #fff; font-size: 0.9rem;
+  }
+
+  button {
+    padding: 8px 16px; border: none; border-radius: 6px;
+    font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all 0.15s;
+  }
+  .btn-play { background: #238636; color: #fff; min-width: 100px; }
+  .btn-play:hover { background: #2ea043; }
+  .btn-play.running { background: #da3633; }
+  .btn-play.running:hover { background: #f85149; }
+  .btn-skip { background: #30363d; color: #8b949e; }
+  .btn-skip:hover { background: #484f58; color: #fff; }
+  .btn-save { background: #1f6feb; color: #fff; }
+  .btn-save:hover { background: #388bfd; }
+  .btn-mark { background: #f0883e; color: #fff; font-size: 1.1rem; padding: 8px 14px; }
+  .btn-mark:hover { background: #f5a623; }
+  .btn-clear { background: #21262d; color: #f85149; font-size: 0.8rem; padding: 6px 12px; }
+
+  .viewer { margin-top: 62px; display: flex; height: calc(100vh - 62px); }
+  .main-panel { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  .content-area {
+    flex: 1; display: flex; min-height: 0;
+  }
+
+  .video-section {
+    width: 33.3%; min-width: 300px; position: relative; background: #000; border-right: 1px solid #30363d;
+  }
+  .video-section iframe { width: 100%; height: 100%; border: none; }
+
+  .log-section {
+    flex: 1; overflow-y: auto; padding: 10px 14px; font-family: monospace; font-size: 0.82rem; color: #484f58; background: #0d1117;
+  }
+
+  .status-bar {
+    padding: 8px 16px; background: #161b22; border-bottom: 1px solid #30363d;
+    display: flex; align-items: center; gap: 16px; font-size: 0.85rem; flex-wrap: wrap;
+  }
+  .status-bar .id-display { font-family: monospace; font-size: 1.1rem; color: #58a6ff; font-weight: 700; white-space: nowrap; }
+  .status-bar .title-display { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 500px; }
+  .status-bar .counter { color: #8b949e; white-space: nowrap; }
+  .status-bar .speed-info { color: #f0883e; white-space: nowrap; }
+
+  .progress-bar { height: 3px; background: #21262d; }
+  .progress-fill { height: 100%; background: #238636; transition: width 0.3s; }
+
+  .overlay-msg {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-size: 1.2rem; color: #484f58; text-align: center;
+  }
+
+  .side-panel {
+    width: 380px; background: #161b22; border-left: 1px solid #30363d;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .side-header {
+    padding: 12px 16px; border-bottom: 1px solid #30363d;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .side-header h3 { font-size: 0.95rem; color: #f0883e; }
+  .bookmark-list { flex: 1; overflow-y: auto; list-style: none; }
+  .bookmark-list li {
+    padding: 10px 16px; border-bottom: 1px solid #21262d;
+    font-size: 0.85rem; cursor: pointer; transition: background 0.1s;
+  }
+  .bookmark-list li:hover { background: #21262d; }
+  .bookmark-list .bm-id { font-family: monospace; color: #58a6ff; font-weight: 600; }
+  .bookmark-list .bm-title { color: #f0883e; margin-top: 2px; font-weight: 500; }
+  .bookmark-list .bm-note { color: #8b949e; margin-top: 2px; }
+  .bookmark-list .bm-time { color: #484f58; font-size: 0.75rem; }
+  .bookmark-list .bm-del { float: right; color: #f85149; cursor: pointer; font-size: 0.8rem; }
+
+  .log-section .log-ok { color: #3fb950; }
+  .log-section .log-skip { color: #484f58; }
+  .log-section .log-warn { color: #f0883e; }
+  .log-section .log-title { color: #e6edf3; }
+  .log-section .log-error { color: #f85149; }
+  .log-section .log-korean { color: #3fb950; font-weight: bold; }
+
+  .paused-banner {
+    display: none; position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+    background: #f0883e; color: #000; padding: 10px 24px; border-radius: 8px;
+    font-weight: 700; font-size: 1rem; z-index: 200; animation: pulse 1s infinite;
+  }
+  .paused-banner.show { display: block; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.7; } }
+  .kbd { background: #21262d; padding: 2px 6px; border-radius: 3px; font-size: 0.75rem; border: 1px solid #30363d; }
+  .checkbox-group { display: flex; align-items: center; gap: 4px; }
+  .checkbox-group input { accent-color: #238636; }
+  .checkbox-group label { font-size: 0.8rem; color: #8b949e; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <label>시작 ID</label>
+  <input type="number" id="startId" value="" placeholder="예: 1166603960">
+  <label>종료 ID</label>
+  <input type="number" id="endId" value="" placeholder="(비우면 무한)">
+  <label>스캔 개수</label>
+  <input type="number" id="scanCount" value="2000" placeholder="기본 2000" min="1" style="width:110px;">
+  <label>간격(초)</label>
+  <input type="number" id="interval" value="1.7" min="0.1" max="60" step="0.1" style="width:80px;padding:6px 10px;font-size:1rem;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#fff;text-align:center;">
+  <label>방향</label>
+  <select id="direction">
+    <option value="1">▲ 증가</option>
+    <option value="-1">▼ 감소</option>
+  </select>
+  <div class="checkbox-group">
+    <input type="checkbox" id="chkPauseKorean">
+    <label for="chkPauseKorean">한글 발견 시 멈춤</label>
+  </div>
+  <button class="btn-play" id="btnPlay" onclick="toggleRun()">▶ 시작</button>
+  <button class="btn-skip" onclick="skip(1)">⏭</button>
+  <button class="btn-skip" onclick="skip(-1)">⏮</button>
+  <button class="btn-mark" onclick="markCurrent()" title="북마크">⭐</button>
+  <button class="btn-save" onclick="exportBookmarkCSV()">💾 북마크</button>
+  <button class="btn-save" onclick="exportAllCSV()" style="background:#30363d;">💾 전체기록</button>
+  <span style="margin-left:auto; font-size:0.75rem; color:#484f58;">
+    <span class="kbd">Space</span> 시작/멈춤
+    <span class="kbd">→</span><span class="kbd">←</span> 이동
+    <span class="kbd">S</span> 북마크
+  </span>
+</div>
+
+<div class="paused-banner" id="pausedBanner">⏸ 일시정지됨 — Space로 재개</div>
+
+<div class="viewer">
+  <div class="main-panel">
+    <div class="status-bar">
+      <span class="id-display" id="currentIdDisplay">#—</span>
+      <span class="title-display" id="titleDisplay" style="color: #484f58;">▶ Space 키를 눌러 시작하세요</span>
+      <span class="counter" id="counterDisplay">검사: 0</span>
+      <span class="counter" id="sessionDisplay" style="color:#f0883e;"></span>
+      <span class="counter" id="bookmarkCount">북마크: 0</span>
+      <span class="speed-info" id="speedInfo"></span>
+      <a id="directLink" href="#" target="_blank" style="color:#58a6ff; font-size:0.85rem; margin-left:auto;">직접 열기 ↗</a>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%;"></div></div>
+    <div class="content-area">
+      <div class="video-section">
+        <div id="playerContainer" style="width:100%;height:100%;position:relative;"></div>
+        <div class="overlay-msg" id="overlayMsg">▶ <b>Space</b> 키를 눌러 시작하세요</div>
+      </div>
+      <div class="log-section" id="logPanel"></div>
+    </div>
+  </div>
+
+  <div class="side-panel">
+    <div class="side-header">
+      <h3>⭐ 북마크 (<span id="bmTotal">0</span>)</h3>
+      <button class="btn-clear" onclick="clearBookmarks()">전체 삭제</button>
+    </div>
+    <ul class="bookmark-list" id="bookmarkList"></ul>
+  </div>
+</div>
+
+<script src="https://player.vimeo.com/api/player.js"></script>
+<script>
+const PREFIX = "https://player.vimeo.com/video/";
+const HASH = "b72771dfea";  // 게시자 해시
+
+let currentId = 0;
+let currentTitle = '';
+let currentUploadDate = '';
+let running = false;
+let timer = null;
+let scanned = 0;
+let sessionScanned = 0;  // 이번 세션에서만 스캔한 개수 (스캔 개수 제한용)
+let bookmarks = [];
+let allLogs = [];
+let startTime = null;
+let player = null;
+
+const container = document.getElementById('playerContainer');
+const btnPlay = document.getElementById('btnPlay');
+const overlay = document.getElementById('overlayMsg');
+const logPanel = document.getElementById('logPanel');
+const pausedBanner = document.getElementById('pausedBanner');
+const titleDisplay = document.getElementById('titleDisplay');
+
+function hasKorean(text) {
+  return /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(text);
+}
+
+function getInterval() { return parseFloat(document.getElementById('interval').value) * 1000; }
+function getDirection() { return parseInt(document.getElementById('direction').value); }
+
+function getEndId() {
+  const v = document.getElementById('endId').value.trim();
+  if (!v) return null;
+  const n = parseInt(v);
+  return isNaN(n) ? null : n;
+}
+
+function getMaxCount() {
+  const v = document.getElementById('scanCount').value.trim();
+  if (!v) return null;
+  const n = parseInt(v);
+  return (isNaN(n) || n <= 0) ? null : n;
+}
+
+function autoCalcEndId() {
+  const startInput = document.getElementById('startId');
+  const countInput = document.getElementById('scanCount');
+  const endInput = document.getElementById('endId');
+
+  const startId = parseInt(startInput.value.trim());
+  const scanCount = parseInt(countInput.value.trim());
+  const dir = getDirection();
+
+  if (isNaN(startId) || isNaN(scanCount) || scanCount <= 0) return;
+
+  // 요청한 방식: 시작ID + 스캔개수 = 종료ID
+  // 감소 방향일 때는 시작ID - 스캔개수 = 종료ID
+  endInput.value = startId + (dir * scanCount);
+}
+
+function updateSessionDisplay() {
+  const maxCount = getMaxCount();
+  const el = document.getElementById('sessionDisplay');
+  if (maxCount !== null) {
+    el.textContent = `세션: ${sessionScanned}/${maxCount}`;
+  } else if (sessionScanned > 0) {
+    el.textContent = `세션: ${sessionScanned}`;
+  } else {
+    el.textContent = '';
+  }
+}
+
+function log(msg, cls = '') {
+  const t = new Date().toLocaleTimeString('ko-KR');
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = `[${t}] ${msg}`;
+  logPanel.prepend(div);
+  if (logPanel.children.length > 500) logPanel.lastChild.remove();
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function loadIframe(id) {
+  // Destroy old player
+  if (player) {
+    try { player.destroy(); } catch(e) {}
+    player = null;
+  }
+  container.innerHTML = '';
+  const iframe = document.createElement('iframe');
+  iframe.src = `${PREFIX}${id}?h=${HASH}`;
+  iframe.allow = 'autoplay; fullscreen';
+  iframe.style.cssText = 'width:100%;height:100%;position:absolute;top:0;left:0;border:none;';
+  container.appendChild(iframe);
+  return iframe;
+}
+
+function loadId(id) {
+  currentId = id;
+  currentTitle = '';
+  currentUploadDate = '';
+  titleDisplay.textContent = '⏳';
+  titleDisplay.style.color = '#8b949e';
+  overlay.style.display = 'none';
+
+  document.getElementById('currentIdDisplay').textContent = `#${id}`;
+  document.getElementById('directLink').href = `${PREFIX}${id}?h=${HASH}`;
+  scanned++;
+  document.getElementById('counterDisplay').textContent = `검사: ${scanned}`;
+  updateSessionDisplay();
+
+  if (startTime) {
+    const elapsed = (Date.now() - startTime) / 1000;
+    const rate = (scanned / elapsed * 60).toFixed(1);
+    document.getElementById('speedInfo').textContent = `${rate}개/분`;
+  }
+
+  let titleResolved = false;
+  const loadedId = id; // closure 보호
+
+  function resolveTitle(title, isErr, uploadDate) {
+    if (titleResolved || currentId !== loadedId) return;
+    titleResolved = true;
+    currentTitle = title;
+    currentUploadDate = uploadDate || '';
+    showTitle(loadedId, title, isErr, currentUploadDate);
+  }
+
+  // oEmbed API — 빠른 제목 확인 (해시 포함)
+  fetch(`https://vimeo.com/api/oembed.json?url=https://vimeo.com/${id}/${HASH}`)
+    .then(r => {
+      if (r.ok) return r.json();
+      if (r.status === 404) throw new Error('404');
+      if (r.status === 403) throw new Error('403');
+      throw new Error(`HTTP ${r.status}`);
+    })
+    .then(data => {
+      if (data.title) {
+        resolveTitle(data.title, false, data.upload_date || '');
+      } else {
+        throw new Error('empty');
+      }
+    })
+    .catch(err => {
+      const msg = (err && err.message) || '';
+      // oEmbed 실패 → iframe + Player SDK로 제목 시도
+      const iframe = loadIframe(loadedId);
+      iframe.addEventListener('load', function() {
+        if (titleResolved) return;
+        try {
+          player = new Vimeo.Player(iframe);
+          player.getVideoTitle().then(title => {
+            if (title) {
+              resolveTitle(title, false);
+              // 자동 스캔 중이면 iframe 다시 제거
+              if (running && !hasKorean(title)) {
+                container.innerHTML = '<div style="color:#484f58;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;font-size:0.9rem;">자동 스캔 중...</div>';
+              }
+            } else {
+              resolveTitle('private or not found', true);
+            }
+          }).catch(() => {
+            resolveTitle('private or not found', true);
+          });
+        } catch(e) {
+          resolveTitle('private or not found', true);
+        }
+      });
+      // iframe 타임아웃
+      setTimeout(() => {
+        resolveTitle('private or not found', true);
+      }, 4000);
+    });
+}
+
+function getUSEasternOffsetByUploadDate(dateStr) {
+  // dateStr: "2026-02-07 20:45:47" 또는 "2026-02-07T20:45:47"
+  // 타임존이 없는 Vimeo upload_date를 "미국 동부 현지시각"으로 해석
+  // 2026년 미국 써머타임:
+  // 시작: 2026-03-08 02:00:00
+  // 종료: 2026-11-01 02:00:00
+
+  const normalized = dateStr.trim().replace('T', ' ');
+  const m = normalized.match(
+    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/
+  );
+  if (!m) return '-05:00'; // 기본값: EST
+
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+
+  // 비교용 숫자: YYYYMMDDHHmmss
+  const value =
+    year * 10000000000 +
+    month * 100000000 +
+    day * 1000000 +
+    hour * 10000 +
+    minute * 100 +
+    second;
+
+  // 2026년 기준 경계
+  const dstStart = 20260308020000; // 3/8 02:00:00
+  const dstEnd   = 20261101020000; // 11/1 02:00:00
+
+  return (value >= dstStart && value < dstEnd) ? '-04:00' : '-05:00';
+}
+
+function formatUploadDate(raw) {
+  if (!raw) return '';
+
+  try {
+    let dateStr = raw.trim();
+
+    // 이미 타임존 정보가 있으면 그대로 사용
+    if (!/[Z]$|[+-]\d{2}:\d{2}$|[+-]\d{4}$/.test(dateStr)) {
+      const offset = getUSEasternOffsetByUploadDate(dateStr);
+      dateStr = dateStr.replace(' ', 'T') + offset;
+    }
+
+    const d = new Date(dateStr);
+    if (isNaN(d)) return '';
+
+    const opts = {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    };
+
+    const parts = new Intl.DateTimeFormat('ko-KR', opts).formatToParts(d);
+    const p = {};
+    parts.forEach(x => p[x.type] = x.value);
+
+    return `${p.year}-${p.month}-${p.day} ${p.dayPeriod}${p.hour}시 ${p.minute}분 ${p.second}초`;
+  } catch (e) {
+    return '';
+  }
+}
+
+function showTitle(id, title, isError, uploadDate) {
+  const dateFormatted = formatUploadDate(uploadDate);
+  const dateStr = dateFormatted ? ` [업로드:${dateFormatted} | Original:${uploadDate}]` : '';
+
+  titleDisplay.textContent = title + dateStr;
+
+  const isKorean = hasKorean(title);
+  const type = isError ? 'error' : isKorean ? 'korean' : 'other';
+
+  // 전체 기록 저장
+  allLogs.push({
+    id, title, uploadDate: uploadDate || '', type,
+    time: new Date().toLocaleString('ko-KR')
+  });
+
+  if (isError) {
+    const lc = title.toLowerCase();
+    const isExpected = lc.includes('privacy') || lc.includes('not found') || lc.includes('비공개')
+      || lc.includes('존재하지') || lc.includes('no title') || lc.includes('private or');
+    if (isExpected) {
+      titleDisplay.style.color = '#484f58';
+      log(`#${id}  ${title}`, 'log-skip');
+    } else {
+      titleDisplay.style.color = '#f85149';
+      log(`#${id}  ${title}`, 'log-error');
+    }
+  } else if (isKorean) {
+    titleDisplay.style.color = '#3fb950';
+    log(`#${id}  ⭐  ${title}${dateStr}`, 'log-korean');
+    // 한글 제목 자동 북마크
+    if (!bookmarks.find(b => b.id === id)) {
+      bookmarks.push({
+        id: id,
+        url: PREFIX + id + "?h=" + HASH,
+        title: title,
+        uploadDate: uploadDate || '',
+        note: '자동', time: new Date().toLocaleString('ko-KR')
+      });
+      renderBookmarks();
+    }
+    // 한글 발견 → iframe 로드해서 영상 보기
+    loadIframe(id);
+    if (document.getElementById('chkPauseKorean').checked && running) {
+      pause();
+      log(`⏸ 한글 제목 발견! 자동 일시정지`, 'log-warn');
+    }
+  } else {
+    titleDisplay.style.color = '#e6edf3';
+    log(`#${id}  ${title}${dateStr}`, 'log-title');
+  }
+}
+
+function advance() {
+  const dir = getDirection();
+  const nextId = currentId + dir;
+
+  // 종료 ID 체크 (다음에 갈 ID가 종료 범위를 벗어나면 멈춤)
+  const endId = getEndId();
+  if (endId !== null) {
+    if ((dir > 0 && nextId > endId) || (dir < 0 && nextId < endId)) {
+      pause();
+      log(`✅ 종료 ID ${endId} 도달 — 스캔 완료`, 'log-ok');
+      return;
+    }
+  }
+
+  // 스캔 개수 체크 (이번 세션에서 이미 목표치만큼 스캔했으면 멈춤)
+  const maxCount = getMaxCount();
+  if (maxCount !== null && sessionScanned >= maxCount) {
+    pause();
+    log(`✅ 스캔 개수 ${maxCount}개 완료`, 'log-ok');
+    return;
+  }
+
+  loadId(nextId);
+  sessionScanned++;
+  updateSessionDisplay();
+  scheduleNext();
+}
+
+function scheduleNext() {
+  clearTimeout(timer);
+  if (!running) return;
+  const interval = getInterval();
+  const pf = document.getElementById('progressFill');
+  pf.style.transition = 'none';
+  pf.style.width = '0%';
+  requestAnimationFrame(() => {
+    pf.style.transition = `width ${interval}ms linear`;
+    pf.style.width = '100%';
+  });
+  timer = setTimeout(advance, interval);
+}
+
+function toggleRun() { running ? pause() : start(); }
+
+function start() {
+  const startIdStr = document.getElementById('startId').value.trim();
+  if (!startIdStr) {
+    alert('시작 ID를 입력해주세요.');
+    return;
+  }
+  const inputId = parseInt(startIdStr);
+  if (isNaN(inputId)) {
+    alert('시작 ID가 올바르지 않습니다.');
+    return;
+  }
+
+  // 종료 ID / 스캔 개수 유효성 힌트
+  const endId = getEndId();
+  const maxCount = getMaxCount();
+  const dir = getDirection();
+  if (endId !== null) {
+    if (dir > 0 && endId < inputId) {
+      if (!confirm(`방향은 ▲증가인데 종료 ID(${endId})가 시작 ID(${inputId})보다 작습니다.\n바로 종료됩니다. 계속할까요?`)) return;
+    }
+    if (dir < 0 && endId > inputId) {
+      if (!confirm(`방향은 ▼감소인데 종료 ID(${endId})가 시작 ID(${inputId})보다 큽니다.\n바로 종료됩니다. 계속할까요?`)) return;
+    }
+  }
+
+  running = true;
+  btnPlay.textContent = '⏸ 멈춤';
+  btnPlay.classList.add('running');
+  pausedBanner.classList.remove('show');
+  if (!startTime) startTime = Date.now();
+
+  // 자동 스캔 시 iframe 제거 (속도 향상)
+  if (player) { try { player.destroy(); } catch(e) {} player = null; }
+  container.innerHTML = '<div style="color:#484f58;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;font-size:0.9rem;">자동 스캔 중...<br>한글 제목 발견 시 영상 표시</div>';
+
+  // 세션 카운터는 매 start 마다 리셋
+  sessionScanned = 0;
+
+  if (scanned === 0 || inputId !== currentId) {
+    // 새 스캔: 시작 ID부터 로드
+    loadId(inputId);
+    sessionScanned = 1;  // 방금 로드한 게 세션 1번째
+  }
+  // 같은 ID에서 재개하는 경우: sessionScanned는 0 유지 (이미 로드된 건 이번 세션 카운트 X)
+
+  updateSessionDisplay();
+
+  let logMsg = '▶ 스캔 시작';
+  if (endId !== null) logMsg += ` (종료 ID: ${endId})`;
+  if (maxCount !== null) logMsg += ` (최대 ${maxCount}개)`;
+  log(logMsg, 'log-warn');
+
+  scheduleNext();
+}
+
+function pause() {
+  running = false;
+  clearTimeout(timer);
+  btnPlay.textContent = '▶ 시작';
+  btnPlay.classList.remove('running');
+  pausedBanner.classList.add('show');
+  document.getElementById('progressFill').style.width = '0%';
+  log('⏸ 일시정지', 'log-warn');
+}
+
+function skip(dir) {
+  clearTimeout(timer);
+  loadId(currentId + dir);
+  if (!running) loadIframe(currentId); // 수동 탐색 시 영상 로드
+  if (running) {
+    sessionScanned++;
+    updateSessionDisplay();
+    scheduleNext();
+  }
+}
+
+function markCurrent() {
+  if (!currentId) return;
+  if (bookmarks.find(b => b.id === currentId)) {
+    log(`이미 북마크됨: ${currentId}`, 'log-warn');
+    return;
+  }
+  const note = prompt('메모 (선택사항):', '') || '';
+  bookmarks.push({
+    id: currentId,
+    url: PREFIX + currentId + "?h=" + HASH,
+    title: currentTitle || '(no title)',
+    uploadDate: currentUploadDate || '',
+    note, time: new Date().toLocaleString('ko-KR')
+  });
+  renderBookmarks();
+  log(`⭐ 북마크: #${currentId} — ${currentTitle}`, 'log-ok');
+}
+
+function removeBookmark(idx) { bookmarks.splice(idx, 1); renderBookmarks(); }
+
+function renderBookmarks() {
+  const list = document.getElementById('bookmarkList');
+  document.getElementById('bmTotal').textContent = bookmarks.length;
+  document.getElementById('bookmarkCount').textContent = `북마크: ${bookmarks.length}`;
+  list.innerHTML = bookmarks.map((b, i) => `
+    <li onclick="jumpTo(${b.id})">
+      <span class="bm-del" onclick="event.stopPropagation(); removeBookmark(${i})">✕</span>
+      <div class="bm-id">#${b.id}</div>
+      <div class="bm-title">${escHtml(b.title)}</div>
+      ${b.uploadDate ? `<div class="bm-time">📅 ${escHtml(formatUploadDate(b.uploadDate))}</div>` : ''}
+      ${b.note ? `<div class="bm-note">${escHtml(b.note)}</div>` : ''}
+      <div class="bm-time">${b.time}</div>
+    </li>
+  `).reverse().join('');
+}
+
+function jumpTo(id) {
+  clearTimeout(timer);
+  loadId(id);
+  loadIframe(id);
+  if (running) scheduleNext();
+}
+
+function clearBookmarks() {
+  if (!confirm('북마크를 전부 삭제할까요?')) return;
+  bookmarks = [];
+  renderBookmarks();
+}
+
+function exportBookmarkCSV() {
+  if (!bookmarks.length) { alert('북마크가 없습니다.'); return; }
+  let csv = '\uFEFF' + 'video_id,url,title,upload_date,upload_date_kst,note,bookmarked_at\n';
+  bookmarks.forEach(b => {
+    csv += `${b.id},${b.url},"${b.title.replace(/"/g,'""')}",${b.uploadDate},"${formatUploadDate(b.uploadDate)}","${b.note.replace(/"/g,'""')}",${b.time}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `vimeo_bookmarks_${Date.now()}.csv`;
+  a.click();
+}
+
+function exportAllCSV() {
+  if (!allLogs.length) { alert('기록이 없습니다.'); return; }
+  let csv = '\uFEFF' + 'video_id,url,title,type,upload_date,upload_date_kst,scanned_at\n';
+  allLogs.forEach(l => {
+    csv += `${l.id},${PREFIX}${l.id}?h=${HASH},"${l.title.replace(/"/g,'""')}",${l.type},${l.uploadDate},"${formatUploadDate(l.uploadDate)}",${l.time}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `vimeo_all_log_${Date.now()}.csv`;
+  a.click();
+}
+
+// 시작 ID / 스캔 개수 / 방향 변경 시 종료 ID 자동 계산
+document.getElementById('startId').addEventListener('input', autoCalcEndId);
+
+document.getElementById('scanCount').addEventListener('input', () => {
+  autoCalcEndId();
+  updateSessionDisplay();
+});
+
+document.getElementById('direction').addEventListener('change', autoCalcEndId);
+
+// 처음 화면 열렸을 때 세션 표시 갱신
+updateSessionDisplay();
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  switch(e.code) {
+    case 'Space': e.preventDefault(); toggleRun(); break;
+    case 'ArrowRight': e.preventDefault(); skip(1); break;
+    case 'ArrowLeft': e.preventDefault(); skip(-1); break;
+    case 'KeyS': e.preventDefault(); markCurrent(); break;
+  }
+});
+</script>
+
+</body></html>
